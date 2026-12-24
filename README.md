@@ -1,5 +1,7 @@
 # EKDSend Java SDK
 
+![Preview of ekdsend-java](docs/preview.webp)
+
 Official Java SDK for the EKDSend API - Send emails, SMS, and voice calls with ease.
 
 [![Maven Central](https://img.shields.io/maven-central/v/com.ekddigital/ekdsend-java)](https://search.maven.org/artifact/com.ekddigital/ekdsend-java)
