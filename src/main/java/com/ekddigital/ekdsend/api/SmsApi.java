@@ -3,8 +3,9 @@ package com.ekddigital.ekdsend.api;
 import com.ekddigital.ekdsend.EKDSend;
 import com.ekddigital.ekdsend.exception.EKDSendException;
 import com.ekddigital.ekdsend.model.Sms;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,39 +25,49 @@ public class SmsApi {
      * Send an SMS
      */
     public Sms send(SendSmsRequest request) throws EKDSendException {
-        return client.request("POST", "/sms", request.toMap(), Sms.class);
+        JsonNode data = client.request("POST", "/sms", request.toMap(), JsonNode.class).path("data");
+
+        Sms sms = new Sms();
+        sms.setId(data.path("messageId").asText());
+        sms.setStatus(data.path("status").asText().toLowerCase());
+        sms.setSegments(data.path("segments").asInt(1));
+        sms.setTo(request.to);
+        sms.setFrom(request.from);
+        sms.setMessage(request.message);
+        return sms;
     }
 
     /**
      * Get an SMS by ID
      */
     public Sms get(String smsId) throws EKDSendException {
-        return client.request("GET", "/sms/" + smsId, null, Sms.class);
+        JsonNode response = client.request("GET", "/sms/" + Json.encode(smsId), null, JsonNode.class);
+        return toSms(response.path("data"));
     }
 
     /**
      * List SMS messages with optional filters
      */
     public SmsListResponse list(ListSmsRequest request) throws EKDSendException {
-        StringBuilder path = new StringBuilder("/sms?");
-        List<String> params = new ArrayList<>();
+        String query = Json.query("limit", request.limit, "offset", request.offset, "status", request.status,
+                "direction", request.direction, "search", request.search);
+        JsonNode data = client.request("GET", "/sms" + query, null, JsonNode.class).path("data");
+        JsonNode paging = data.path("pagination");
 
-        if (request.limit != null)
-            params.add("limit=" + request.limit);
-        if (request.offset != null)
-            params.add("offset=" + request.offset);
-        if (request.status != null)
-            params.add("status=" + request.status);
-
-        path.append(String.join("&", params));
-        return client.request("GET", path.toString(), null, SmsListResponse.class);
+        SmsListResponse out = new SmsListResponse();
+        out.setData(Json.list(data.path("messages"), this::toSms));
+        out.setTotal(paging.path("total").asInt());
+        out.setLimit(paging.path("limit").asInt());
+        out.setOffset(paging.path("offset").asInt());
+        return out;
     }
 
-    /**
-     * Cancel a scheduled SMS
-     */
-    public Sms cancel(String smsId) throws EKDSendException {
-        return client.request("DELETE", "/sms/" + smsId, null, Sms.class);
+    private Sms toSms(JsonNode source) throws EKDSendException {
+        ObjectNode node = Json.message(source);
+        if (node.path("to").isArray()) {
+            node.put("to", node.path("to").path(0).asText());
+        }
+        return Json.model(client, node, Sms.class);
     }
 
     /**
@@ -66,14 +77,18 @@ public class SmsApi {
         private String to;
         private String from;
         private String message;
-        private Map<String, String> metadata;
-        private String scheduledFor;
+        private String kind;
+        private String idempotencyKey;
 
         private SendSmsRequest() {
         }
 
         public static SendSmsRequest builder() {
             return new SendSmsRequest();
+        }
+
+        public SendSmsRequest build() {
+            return this;
         }
 
         public SendSmsRequest to(String to) {
@@ -91,13 +106,15 @@ public class SmsApi {
             return this;
         }
 
-        public SendSmsRequest metadata(Map<String, String> metadata) {
-            this.metadata = metadata;
+        /** "transactional" or "marketing" */
+        public SendSmsRequest kind(String kind) {
+            this.kind = kind;
             return this;
         }
 
-        public SendSmsRequest scheduledFor(String scheduledFor) {
-            this.scheduledFor = scheduledFor;
+        /** Stops a repeat of the same send */
+        public SendSmsRequest idempotencyKey(String idempotencyKey) {
+            this.idempotencyKey = idempotencyKey;
             return this;
         }
 
@@ -109,10 +126,10 @@ public class SmsApi {
                 map.put("from", from);
             if (message != null)
                 map.put("message", message);
-            if (metadata != null)
-                map.put("metadata", metadata);
-            if (scheduledFor != null)
-                map.put("scheduled_for", scheduledFor);
+            if (kind != null)
+                map.put("kind", kind);
+            if (idempotencyKey != null)
+                map.put("idempotencyKey", idempotencyKey);
             return map;
         }
     }
@@ -124,12 +141,18 @@ public class SmsApi {
         private Integer limit;
         private Integer offset;
         private String status;
+        private String direction;
+        private String search;
 
         private ListSmsRequest() {
         }
 
         public static ListSmsRequest builder() {
             return new ListSmsRequest();
+        }
+
+        public ListSmsRequest build() {
+            return this;
         }
 
         public ListSmsRequest limit(int limit) {
@@ -139,6 +162,16 @@ public class SmsApi {
 
         public ListSmsRequest offset(int offset) {
             this.offset = offset;
+            return this;
+        }
+
+        public ListSmsRequest direction(String direction) {
+            this.direction = direction;
+            return this;
+        }
+
+        public ListSmsRequest search(String search) {
+            this.search = search;
             return this;
         }
 

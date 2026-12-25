@@ -1,7 +1,6 @@
 package com.ekddigital.ekdsend.model;
 
 import java.time.Instant;
-import java.util.Map;
 
 /**
  * Voice call model
@@ -12,20 +11,12 @@ public class VoiceCall {
     private String status;
     private String to;
     private String from;
-    private String ttsMessage;
-    private String audioUrl;
-    private String voice;
-    private String language;
-    private boolean record;
-    private boolean machineDetection;
-    private Integer duration;
-    private String recordingUrl;
-    private Map<String, String> metadata;
+    private String direction;
+    private Double duration;
     private Instant createdAt;
-    private Instant answeredAt;
+    private Instant startedAt;
     private Instant endedAt;
 
-    // Getters and Setters
     public String getId() {
         return id;
     }
@@ -58,76 +49,20 @@ public class VoiceCall {
         this.from = from;
     }
 
-    public String getTtsMessage() {
-        return ttsMessage;
+    public String getDirection() {
+        return direction;
     }
 
-    public void setTtsMessage(String ttsMessage) {
-        this.ttsMessage = ttsMessage;
+    public void setDirection(String direction) {
+        this.direction = direction;
     }
 
-    public String getAudioUrl() {
-        return audioUrl;
-    }
-
-    public void setAudioUrl(String audioUrl) {
-        this.audioUrl = audioUrl;
-    }
-
-    public String getVoice() {
-        return voice;
-    }
-
-    public void setVoice(String voice) {
-        this.voice = voice;
-    }
-
-    public String getLanguage() {
-        return language;
-    }
-
-    public void setLanguage(String language) {
-        this.language = language;
-    }
-
-    public boolean isRecord() {
-        return record;
-    }
-
-    public void setRecord(boolean record) {
-        this.record = record;
-    }
-
-    public boolean isMachineDetection() {
-        return machineDetection;
-    }
-
-    public void setMachineDetection(boolean machineDetection) {
-        this.machineDetection = machineDetection;
-    }
-
-    public Integer getDuration() {
+    public Double getDuration() {
         return duration;
     }
 
-    public void setDuration(Integer duration) {
+    public void setDuration(Double duration) {
         this.duration = duration;
-    }
-
-    public String getRecordingUrl() {
-        return recordingUrl;
-    }
-
-    public void setRecordingUrl(String recordingUrl) {
-        this.recordingUrl = recordingUrl;
-    }
-
-    public Map<String, String> getMetadata() {
-        return metadata;
-    }
-
-    public void setMetadata(Map<String, String> metadata) {
-        this.metadata = metadata;
     }
 
     public Instant getCreatedAt() {
@@ -138,12 +73,12 @@ public class VoiceCall {
         this.createdAt = createdAt;
     }
 
-    public Instant getAnsweredAt() {
-        return answeredAt;
+    public Instant getStartedAt() {
+        return startedAt;
     }
 
-    public void setAnsweredAt(Instant answeredAt) {
-        this.answeredAt = answeredAt;
+    public void setStartedAt(Instant startedAt) {
+        this.startedAt = startedAt;
     }
 
     public Instant getEndedAt() {

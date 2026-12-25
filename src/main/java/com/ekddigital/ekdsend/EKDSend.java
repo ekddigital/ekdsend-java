@@ -6,7 +6,6 @@ import com.ekddigital.ekdsend.api.VoiceApi;
 import com.ekddigital.ekdsend.exception.*;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import okhttp3.*;
 
@@ -36,7 +35,7 @@ import java.util.Map;
 public class EKDSend {
 
     public static final String VERSION = "1.1.0";
-    public static final String DEFAULT_BASE_URL = "https://es.ekddigital.com/v1";
+    public static final String DEFAULT_BASE_URL = "https://es.ekddigital.com/api/v1";
     public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
     public static final int DEFAULT_MAX_RETRIES = 3;
 
@@ -75,7 +74,6 @@ public class EKDSend {
 
         this.objectMapper = new ObjectMapper()
                 .registerModule(new JavaTimeModule())
-                .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
         this.emails = new EmailsApi(this);
@@ -124,6 +122,9 @@ public class EKDSend {
             System.out.println("[EKDSend] " + method + " " + path);
         }
 
+        // Reads are retried; a POST only when rate limited, so nothing is sent twice
+        boolean read = method.equals("GET");
+
         RequestBody requestBody = null;
         if (body != null) {
             try {
@@ -154,16 +155,10 @@ public class EKDSend {
                 }
 
                 if (!response.isSuccessful()) {
-                    lastException = handleError(response.code(), responseBody, requestId);
+                    lastException = handleError(response.code(), responseBody, requestId,
+                            response.header("retry-after", "60"));
 
-                    // Don't retry auth or validation errors
-                    if (lastException instanceof AuthenticationException ||
-                            lastException instanceof ValidationException) {
-                        throw lastException;
-                    }
-
-                    // Retry on rate limit or server errors
-                    if (attempt < maxRetries && (response.code() == 429 || response.code() >= 500)) {
+                    if (attempt < maxRetries && (response.code() == 429 || (read && response.code() >= 500))) {
                         Thread.sleep((long) Math.pow(2, attempt) * 1000);
                         continue;
                     }
@@ -177,7 +172,7 @@ public class EKDSend {
                 return null;
 
             } catch (IOException | InterruptedException e) {
-                if (attempt < maxRetries) {
+                if (read && attempt < maxRetries) {
                     try {
                         Thread.sleep((long) Math.pow(2, attempt) * 1000);
                     } catch (InterruptedException ie) {
@@ -194,12 +189,16 @@ public class EKDSend {
                 : new EKDSendException("Request failed after retries", 0, "UNKNOWN_ERROR", null);
     }
 
-    private EKDSendException handleError(int statusCode, String body, String requestId) {
+    private EKDSendException handleError(int statusCode, String body, String requestId, String retryAfter) {
         try {
             @SuppressWarnings("unchecked")
             Map<String, Object> errorResponse = objectMapper.readValue(body, Map.class);
+            // The API answers {"error": {...}} or {"error": "text", "code": "..."}
+            Object raw = errorResponse.get("error");
             @SuppressWarnings("unchecked")
-            Map<String, Object> error = (Map<String, Object>) errorResponse.get("error");
+            Map<String, Object> error = raw instanceof String
+                    ? Map.of("message", raw, "code", String.valueOf(errorResponse.get("code")))
+                    : (Map<String, Object>) raw;
 
             String message = error != null ? (String) error.get("message") : "API request failed";
             String code = error != null ? (String) error.get("code") : "UNKNOWN_ERROR";
@@ -212,12 +211,7 @@ public class EKDSend {
                 }
                 case 401 -> new AuthenticationException(message, requestId);
                 case 404 -> new NotFoundException(message, code, requestId);
-                case 429 -> {
-                    int retryAfter = error != null && error.get("retry_after") != null
-                            ? ((Number) error.get("retry_after")).intValue()
-                            : 60;
-                    yield new RateLimitException(message, retryAfter, requestId);
-                }
+                case 429 -> new RateLimitException(message, Integer.parseInt(retryAfter), requestId);
                 default -> new EKDSendException(message, statusCode, code, requestId);
             };
         } catch (Exception e) {

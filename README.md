@@ -66,7 +66,7 @@ import com.ekddigital.ekdsend.EKDSend;
 import java.time.Duration;
 
 EKDSend client = EKDSend.builder("ek_live_xxxxxxxxxxxxx")
-    .baseUrl("https://es.ekddigital.com/v1")  // Custom base URL
+    .baseUrl("https://es.ekddigital.com/api/v1")  // Custom base URL
     .timeout(Duration.ofSeconds(60))         // Request timeout
     .maxRetries(5)                           // Max retry attempts
     .debug(true)                             // Enable debug logging
@@ -75,23 +75,11 @@ EKDSend client = EKDSend.builder("ek_live_xxxxxxxxxxxxx")
 
 ## Email API
 
+The sender must be a plain address (no display name) on a domain you have verified.
+
 ### Send an Email
 
 ```java
-import com.ekddigital.ekdsend.api.EmailsApi.SendEmailRequest;
-import com.ekddigital.ekdsend.model.Email;
-import java.util.List;
-import java.util.Map;
-
-// Simple email
-Email email = client.emails().send(SendEmailRequest.builder()
-    .from("hello@yourdomain.com")
-    .to("user@example.com")
-    .subject("Hello!")
-    .html("<h1>Welcome!</h1>")
-    .build());
-
-// With all options
 Email email = client.emails().send(SendEmailRequest.builder()
     .from("hello@yourdomain.com")
     .to(List.of("user@example.com", "another@example.com"))
@@ -101,138 +89,56 @@ Email email = client.emails().send(SendEmailRequest.builder()
     .cc(List.of("cc@example.com"))
     .bcc(List.of("bcc@example.com"))
     .replyTo("support@yourdomain.com")
-    .tags(List.of("welcome", "onboarding"))
-    .metadata(Map.of("user_id", "12345"))
+    .attachment("report.pdf", base64Content, "application/pdf")
     .build());
 ```
 
-### Get Email Status
+### Get and List Emails
 
 ```java
-Email email = client.emails().get("email_xxxxxxxxxxxxx");
-System.out.println("Status: " + email.getStatus());
-```
+Email one = client.emails().get(email.getId());
 
-### List Emails
-
-```java
-import com.ekddigital.ekdsend.api.EmailsApi.ListEmailsRequest;
-import com.ekddigital.ekdsend.api.EmailsApi.EmailsListResponse;
-
-EmailsListResponse response = client.emails().list(ListEmailsRequest.builder()
+EmailsListResponse page = client.emails().list(ListEmailsRequest.builder()
+    .page(1)
     .limit(20)
-    .offset(0)
     .status("delivered")
     .build());
-
-for (Email email : response.getData()) {
-    System.out.println(email.getId() + ": " + email.getSubject());
-}
-
-// Pagination
-while (response.hasMore()) {
-    response = client.emails().list(ListEmailsRequest.builder()
-        .limit(20)
-        .offset(response.getOffset() + 20)
-        .build());
-    // Process emails...
-}
-```
-
-### Cancel Scheduled Email
-
-```java
-Email cancelled = client.emails().cancel("email_xxxxxxxxxxxxx");
 ```
 
 ## SMS API
 
-### Send SMS
-
 ```java
-import com.ekddigital.ekdsend.api.SmsApi.SendSmsRequest;
-import com.ekddigital.ekdsend.model.Sms;
-
 Sms sms = client.sms().send(SendSmsRequest.builder()
-    .to("+1234567890")
-    .from("+0987654321")
+    .to("+231770000000")
     .message("Your verification code is 123456")
     .build());
 
-System.out.println("SMS sent! ID: " + sms.getId());
+client.sms().get(sms.getId());
+client.sms().list(ListSmsRequest.builder().limit(50).offset(0).build());
 ```
 
-### Get SMS Status
-
-```java
-Sms sms = client.sms().get("sms_xxxxxxxxxxxxx");
-System.out.println("Status: " + sms.getStatus());
-System.out.println("Segments: " + sms.getSegments());
-```
-
-### List SMS Messages
-
-```java
-import com.ekddigital.ekdsend.api.SmsApi.ListSmsRequest;
-import com.ekddigital.ekdsend.api.SmsApi.SmsListResponse;
-
-SmsListResponse response = client.sms().list(ListSmsRequest.builder()
-    .limit(50)
-    .build());
-
-for (Sms sms : response.getData()) {
-    System.out.println(sms.getId() + ": " + sms.getMessage());
-}
-```
+Optional on send: `from`, `kind` (`"transactional"` or `"marketing"`), `idempotencyKey`.
 
 ## Voice API
 
-### Create a Voice Call
-
 ```java
-import com.ekddigital.ekdsend.api.VoiceApi.CreateCallRequest;
-import com.ekddigital.ekdsend.model.VoiceCall;
-
-// Text-to-speech call
 VoiceCall call = client.calls().create(CreateCallRequest.builder()
-    .to("+1234567890")
-    .from("+0987654321")
-    .ttsMessage("Hello! This is an automated call from EKDSend.")
-    .voice("female")
-    .language("en-US")
-    .record(true)
+    .to("+231770000000")
+    .message("Hello! This is an automated call from EKDSend.")
     .build());
 
-// Pre-recorded audio call
-VoiceCall call = client.calls().create(CreateCallRequest.builder()
-    .to("+1234567890")
-    .from("+0987654321")
-    .audioUrl("https://example.com/audio.mp3")
-    .build());
+client.calls().get(call.getId());
+client.calls().list(ListCallsRequest.builder().page(1).limit(20).build());
+
+// Only works while the call is still queued
+client.calls().cancel(call.getId());
 ```
 
-### Get Call Status
+Use `.audioUrl(...)` to play a file instead of reading text.
 
-```java
-VoiceCall call = client.calls().get("call_xxxxxxxxxxxxx");
-System.out.println("Status: " + call.getStatus());
-System.out.println("Duration: " + call.getDuration() + " seconds");
-```
+Scheduling, tags, custom headers and call recording are not offered by the API.
 
-### Hangup Active Call
-
-```java
-VoiceCall call = client.calls().hangup("call_xxxxxxxxxxxxx");
-```
-
-### Get Call Recording
-
-```java
-import com.ekddigital.ekdsend.model.Recording;
-
-Recording recording = client.calls().getRecording("call_xxxxxxxxxxxxx");
-System.out.println("Recording URL: " + recording.getUrl());
-```
+Sends are never repeated after a timeout or server error, so a message is not sent twice.
 
 ## Error Handling
 

@@ -2,10 +2,10 @@ package com.ekddigital.ekdsend.api;
 
 import com.ekddigital.ekdsend.EKDSend;
 import com.ekddigital.ekdsend.exception.EKDSendException;
-import com.ekddigital.ekdsend.model.Recording;
 import com.ekddigital.ekdsend.model.VoiceCall;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,49 +22,45 @@ public class VoiceApi {
     }
 
     /**
-     * Create a voice call
+     * Place a voice call. Set message or audioUrl.
      */
     public VoiceCall create(CreateCallRequest request) throws EKDSendException {
-        return client.request("POST", "/calls", request.toMap(), VoiceCall.class);
+        return toCall(client.request("POST", "/calls", request.toMap(), JsonNode.class));
     }
 
     /**
      * Get a call by ID
      */
     public VoiceCall get(String callId) throws EKDSendException {
-        return client.request("GET", "/calls/" + callId, null, VoiceCall.class);
+        return toCall(client.request("GET", "/calls/" + Json.encode(callId), null, JsonNode.class));
     }
 
     /**
      * List calls with optional filters
      */
     public CallListResponse list(ListCallsRequest request) throws EKDSendException {
-        StringBuilder path = new StringBuilder("/calls?");
-        List<String> params = new ArrayList<>();
+        String query = Json.query("page", request.page, "limit", request.limit, "status", request.status,
+                "direction", request.direction, "start", request.start, "end", request.end);
+        JsonNode response = client.request("GET", "/calls" + query, null, JsonNode.class);
+        JsonNode paging = response.path("pagination");
 
-        if (request.limit != null)
-            params.add("limit=" + request.limit);
-        if (request.offset != null)
-            params.add("offset=" + request.offset);
-        if (request.status != null)
-            params.add("status=" + request.status);
-
-        path.append(String.join("&", params));
-        return client.request("GET", path.toString(), null, CallListResponse.class);
+        CallListResponse out = new CallListResponse();
+        out.setData(Json.list(response.path("data"), this::toCall));
+        out.setTotal(paging.path("total").asInt());
+        out.setLimit(paging.path("limit").asInt());
+        out.setOffset((paging.path("page").asInt() - 1) * out.getLimit());
+        return out;
     }
 
     /**
-     * Hangup an active call
+     * Cancel a call that has not been dialled yet
      */
-    public VoiceCall hangup(String callId) throws EKDSendException {
-        return client.request("POST", "/calls/" + callId + "/hangup", null, VoiceCall.class);
+    public void cancel(String callId) throws EKDSendException {
+        client.request("DELETE", "/voice/" + Json.encode(callId), null, JsonNode.class);
     }
 
-    /**
-     * Get call recording
-     */
-    public Recording getRecording(String callId) throws EKDSendException {
-        return client.request("GET", "/calls/" + callId + "/recording", null, Recording.class);
+    private VoiceCall toCall(JsonNode node) throws EKDSendException {
+        return Json.model(client, (ObjectNode) node, VoiceCall.class);
     }
 
     /**
@@ -73,20 +69,18 @@ public class VoiceApi {
     public static class CreateCallRequest {
         private String to;
         private String from;
-        private String ttsMessage;
+        private String message;
         private String audioUrl;
-        private String voice;
-        private String language;
-        private Boolean record;
-        private Boolean machineDetection;
-        private String webhookUrl;
-        private Map<String, String> metadata;
 
         private CreateCallRequest() {
         }
 
         public static CreateCallRequest builder() {
             return new CreateCallRequest();
+        }
+
+        public CreateCallRequest build() {
+            return this;
         }
 
         public CreateCallRequest to(String to) {
@@ -99,43 +93,15 @@ public class VoiceApi {
             return this;
         }
 
-        public CreateCallRequest ttsMessage(String ttsMessage) {
-            this.ttsMessage = ttsMessage;
+        /** Text read out to the person */
+        public CreateCallRequest message(String message) {
+            this.message = message;
             return this;
         }
 
+        /** Audio file to play instead of message */
         public CreateCallRequest audioUrl(String audioUrl) {
             this.audioUrl = audioUrl;
-            return this;
-        }
-
-        public CreateCallRequest voice(String voice) {
-            this.voice = voice;
-            return this;
-        }
-
-        public CreateCallRequest language(String language) {
-            this.language = language;
-            return this;
-        }
-
-        public CreateCallRequest record(boolean record) {
-            this.record = record;
-            return this;
-        }
-
-        public CreateCallRequest machineDetection(boolean machineDetection) {
-            this.machineDetection = machineDetection;
-            return this;
-        }
-
-        public CreateCallRequest webhookUrl(String webhookUrl) {
-            this.webhookUrl = webhookUrl;
-            return this;
-        }
-
-        public CreateCallRequest metadata(Map<String, String> metadata) {
-            this.metadata = metadata;
             return this;
         }
 
@@ -145,22 +111,10 @@ public class VoiceApi {
                 map.put("to", to);
             if (from != null)
                 map.put("from", from);
-            if (ttsMessage != null)
-                map.put("tts_message", ttsMessage);
+            if (message != null)
+                map.put("message", message);
             if (audioUrl != null)
-                map.put("audio_url", audioUrl);
-            if (voice != null)
-                map.put("voice", voice);
-            if (language != null)
-                map.put("language", language);
-            if (record != null)
-                map.put("record", record);
-            if (machineDetection != null)
-                map.put("machine_detection", machineDetection);
-            if (webhookUrl != null)
-                map.put("webhook_url", webhookUrl);
-            if (metadata != null)
-                map.put("metadata", metadata);
+                map.put("audioUrl", audioUrl);
             return map;
         }
     }
@@ -169,9 +123,12 @@ public class VoiceApi {
      * Request for listing calls
      */
     public static class ListCallsRequest {
+        private Integer page;
         private Integer limit;
-        private Integer offset;
         private String status;
+        private String direction;
+        private String start;
+        private String end;
 
         private ListCallsRequest() {
         }
@@ -180,13 +137,32 @@ public class VoiceApi {
             return new ListCallsRequest();
         }
 
+        public ListCallsRequest build() {
+            return this;
+        }
+
         public ListCallsRequest limit(int limit) {
             this.limit = limit;
             return this;
         }
 
-        public ListCallsRequest offset(int offset) {
-            this.offset = offset;
+        public ListCallsRequest page(int page) {
+            this.page = page;
+            return this;
+        }
+
+        public ListCallsRequest direction(String direction) {
+            this.direction = direction;
+            return this;
+        }
+
+        public ListCallsRequest start(String start) {
+            this.start = start;
+            return this;
+        }
+
+        public ListCallsRequest end(String end) {
+            this.end = end;
             return this;
         }
 

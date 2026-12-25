@@ -3,8 +3,9 @@ package com.ekddigital.ekdsend.api;
 import com.ekddigital.ekdsend.EKDSend;
 import com.ekddigital.ekdsend.exception.EKDSendException;
 import com.ekddigital.ekdsend.model.Email;
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -22,42 +23,47 @@ public class EmailsApi {
     }
 
     /**
-     * Send an email
+     * Send an email (POST /send). The returned email has status "queued".
      */
     public Email send(SendEmailRequest request) throws EKDSendException {
-        return client.request("POST", "/emails", request.toMap(), Email.class);
+        JsonNode response = client.request("POST", "/send", request.toMap(), JsonNode.class);
+
+        Email email = new Email();
+        email.setId(response.path("messageId").asText());
+        email.setStatus("queued");
+        email.setFrom(request.from);
+        email.setTo(request.to);
+        email.setSubject(request.subject);
+        if (response.hasNonNull("queuedAt")) {
+            email.setCreatedAt(Instant.parse(response.get("queuedAt").asText()));
+        }
+        return email;
     }
 
     /**
      * Get an email by ID
      */
     public Email get(String emailId) throws EKDSendException {
-        return client.request("GET", "/emails/" + emailId, null, Email.class);
+        JsonNode response = client.request("GET", "/messages/" + Json.encode(emailId), null, JsonNode.class);
+        return Json.model(client, Json.message(response.path("data")), Email.class);
     }
 
     /**
      * List emails with optional filters
      */
     public EmailsListResponse list(ListEmailsRequest request) throws EKDSendException {
-        StringBuilder path = new StringBuilder("/emails?");
-        List<String> params = new ArrayList<>();
+        String query = Json.query("channel", "email", "page", request.page, "limit", request.limit,
+                "status", request.status, "from", request.from, "to", request.to, "search", request.search);
+        JsonNode data = client.request("GET", "/messages" + query, null, JsonNode.class).path("data");
+        JsonNode paging = data.path("pagination");
 
-        if (request.limit != null)
-            params.add("limit=" + request.limit);
-        if (request.offset != null)
-            params.add("offset=" + request.offset);
-        if (request.status != null)
-            params.add("status=" + request.status);
-
-        path.append(String.join("&", params));
-        return client.request("GET", path.toString(), null, EmailsListResponse.class);
-    }
-
-    /**
-     * Cancel a scheduled email
-     */
-    public Email cancel(String emailId) throws EKDSendException {
-        return client.request("DELETE", "/emails/" + emailId, null, Email.class);
+        EmailsListResponse out = new EmailsListResponse();
+        out.setData(Json.list(data.path("messages"),
+                item -> Json.model(client, Json.message(item), Email.class)));
+        out.setTotal(paging.path("total").asInt());
+        out.setLimit(paging.path("limit").asInt());
+        out.setOffset((paging.path("page").asInt() - 1) * out.getLimit());
+        return out;
     }
 
     /**
@@ -72,15 +78,19 @@ public class EmailsApi {
         private List<String> cc;
         private List<String> bcc;
         private String replyTo;
-        private List<String> tags;
-        private Map<String, String> metadata;
-        private String scheduledFor;
+        private String template;
+        private Map<String, Object> templateData;
+        private List<Map<String, String>> attachments = new ArrayList<>();
 
         private SendEmailRequest() {
         }
 
         public static SendEmailRequest builder() {
             return new SendEmailRequest();
+        }
+
+        public SendEmailRequest build() {
+            return this;
         }
 
         public SendEmailRequest from(String from) {
@@ -128,46 +138,46 @@ public class EmailsApi {
             return this;
         }
 
-        public SendEmailRequest tags(List<String> tags) {
-            this.tags = tags;
+        /** Name of a built-in template */
+        public SendEmailRequest template(String template, Map<String, Object> data) {
+            this.template = template;
+            this.templateData = data;
             return this;
         }
 
-        public SendEmailRequest metadata(Map<String, String> metadata) {
-            this.metadata = metadata;
-            return this;
-        }
-
-        public SendEmailRequest scheduledFor(String scheduledFor) {
-            this.scheduledFor = scheduledFor;
+        /** Add a file; content is base64 */
+        public SendEmailRequest attachment(String filename, String content, String contentType) {
+            this.attachments.add(Map.of("filename", filename, "content", content, "contentType", contentType));
             return this;
         }
 
         Map<String, Object> toMap() {
             Map<String, Object> map = new HashMap<>();
-            if (from != null)
-                map.put("from", from);
-            if (to != null)
-                map.put("to", to);
-            if (subject != null)
-                map.put("subject", subject);
-            if (html != null)
-                map.put("html", html);
-            if (text != null)
-                map.put("text", text);
-            if (cc != null)
-                map.put("cc", cc);
-            if (bcc != null)
-                map.put("bcc", bcc);
-            if (replyTo != null)
-                map.put("reply_to", replyTo);
-            if (tags != null)
-                map.put("tags", tags);
-            if (metadata != null)
-                map.put("metadata", metadata);
-            if (scheduledFor != null)
-                map.put("scheduled_for", scheduledFor);
+            map.put("type", "email");
+            put(map, "from", from);
+            put(map, "to", to);
+            put(map, "subject", subject);
+            put(map, "html", html);
+            put(map, "text", text);
+            // The server requires html or body; text alone is sent as the body
+            if (html == null && template == null) {
+                put(map, "body", text);
+            }
+            put(map, "cc", cc);
+            put(map, "bcc", bcc);
+            put(map, "replyTo", replyTo);
+            put(map, "template", template);
+            put(map, "templateData", templateData);
+            if (!attachments.isEmpty()) {
+                map.put("attachments", attachments);
+            }
             return map;
+        }
+
+        private static void put(Map<String, Object> map, String name, Object value) {
+            if (value != null) {
+                map.put(name, value);
+            }
         }
     }
 
@@ -175,9 +185,12 @@ public class EmailsApi {
      * Request for listing emails
      */
     public static class ListEmailsRequest {
+        private Integer page;
         private Integer limit;
-        private Integer offset;
         private String status;
+        private String from;
+        private String to;
+        private String search;
 
         private ListEmailsRequest() {
         }
@@ -186,13 +199,32 @@ public class EmailsApi {
             return new ListEmailsRequest();
         }
 
+        public ListEmailsRequest build() {
+            return this;
+        }
+
         public ListEmailsRequest limit(int limit) {
             this.limit = limit;
             return this;
         }
 
-        public ListEmailsRequest offset(int offset) {
-            this.offset = offset;
+        public ListEmailsRequest page(int page) {
+            this.page = page;
+            return this;
+        }
+
+        public ListEmailsRequest from(String from) {
+            this.from = from;
+            return this;
+        }
+
+        public ListEmailsRequest to(String to) {
+            this.to = to;
+            return this;
+        }
+
+        public ListEmailsRequest search(String search) {
+            this.search = search;
             return this;
         }
 

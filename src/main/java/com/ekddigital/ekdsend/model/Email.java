@@ -2,7 +2,6 @@ package com.ekddigital.ekdsend.model;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Email model
@@ -16,16 +15,12 @@ public class Email {
     private String subject;
     private String html;
     private String text;
-    private List<String> cc;
-    private List<String> bcc;
-    private String replyTo;
-    private List<String> tags;
-    private Map<String, String> metadata;
+    private String error;
     private Instant createdAt;
     private Instant sentAt;
     private Instant deliveredAt;
+    private Instant bouncedAt;
 
-    // Getters and Setters
     public String getId() {
         return id;
     }
@@ -82,44 +77,12 @@ public class Email {
         this.text = text;
     }
 
-    public List<String> getCc() {
-        return cc;
+    public String getError() {
+        return error;
     }
 
-    public void setCc(List<String> cc) {
-        this.cc = cc;
-    }
-
-    public List<String> getBcc() {
-        return bcc;
-    }
-
-    public void setBcc(List<String> bcc) {
-        this.bcc = bcc;
-    }
-
-    public String getReplyTo() {
-        return replyTo;
-    }
-
-    public void setReplyTo(String replyTo) {
-        this.replyTo = replyTo;
-    }
-
-    public List<String> getTags() {
-        return tags;
-    }
-
-    public void setTags(List<String> tags) {
-        this.tags = tags;
-    }
-
-    public Map<String, String> getMetadata() {
-        return metadata;
-    }
-
-    public void setMetadata(Map<String, String> metadata) {
-        this.metadata = metadata;
+    public void setError(String error) {
+        this.error = error;
     }
 
     public Instant getCreatedAt() {
@@ -144,5 +107,13 @@ public class Email {
 
     public void setDeliveredAt(Instant deliveredAt) {
         this.deliveredAt = deliveredAt;
+    }
+
+    public Instant getBouncedAt() {
+        return bouncedAt;
+    }
+
+    public void setBouncedAt(Instant bouncedAt) {
+        this.bouncedAt = bouncedAt;
     }
 }

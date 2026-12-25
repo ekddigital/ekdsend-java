@@ -1,7 +1,6 @@
 package com.ekddigital.ekdsend.model;
 
 import java.time.Instant;
-import java.util.Map;
 
 /**
  * SMS model
@@ -14,12 +13,11 @@ public class Sms {
     private String from;
     private String message;
     private int segments;
-    private Map<String, String> metadata;
+    private String error;
     private Instant createdAt;
     private Instant sentAt;
     private Instant deliveredAt;
 
-    // Getters and Setters
     public String getId() {
         return id;
     }
@@ -68,12 +66,12 @@ public class Sms {
         this.segments = segments;
     }
 
-    public Map<String, String> getMetadata() {
-        return metadata;
+    public String getError() {
+        return error;
     }
 
-    public void setMetadata(Map<String, String> metadata) {
-        this.metadata = metadata;
+    public void setError(String error) {
+        this.error = error;
     }
 
     public Instant getCreatedAt() {
